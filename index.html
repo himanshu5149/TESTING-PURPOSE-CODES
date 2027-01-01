@@ -211,6 +211,136 @@
     .hint{animation:none}
     .loader__blossom{animation-duration:8s}
   }
+
+
+
+<!-- BloomQR add-on: paste just above </body> -->
+<style>
+  .bq-brand{position:absolute;top:max(14px,env(safe-area-inset-top));left:0;right:0;display:flex;justify-content:center;align-items:center;gap:8px;z-index:5;font-weight:700;font-size:21px;color:#b95f6c;pointer-events:none}
+  .toast{top:64px}
+  .bq-types{display:flex;gap:8px;max-width:618px;width:100%;overflow-x:auto;padding:2px;margin-bottom:10px;scrollbar-width:none}
+  .bq-types button{flex:none;min-height:36px;padding:0 14px;border-radius:999px;background:rgba(255,255,255,.65);border:1px solid rgba(232,196,196,.7);font-weight:600;font-size:14px}
+  .bq-types button[aria-pressed="true"]{background:#b95f6c;color:#fff}
+  #shareForm>.url{display:none}
+  #shareForm{align-items:flex-end}
+  .bq-fields{flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+  .bq-fields input{width:100%;min-width:0;height:48px;padding:0 16px;border-radius:999px;border:1px solid #ecd6d4;background:#fffdfc;font-size:16px;color:#7f6565}
+  .bq-logo-row{display:flex;gap:16px;margin:-18px 0 12px;font-size:14px;font-weight:600;color:#b95f6c}
+  .bq-logo-row label,.bq-logo-row button{cursor:pointer;color:inherit}
+  .bq-center{position:absolute;left:50%;transform:translate(-50%,-50%);object-fit:contain;background:#fff;border-radius:18%;padding:4px;z-index:2;pointer-events:none;opacity:0;transition:opacity .2s}
+  .bq-center.on{opacity:1;transition:opacity .4s 1.4s}
+</style>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const hero = $('hero'), ui = $('ui'), form = $('shareForm'), urlInput = $('urlInput'), hint = $('hintText');
+  document.title = 'BloomQR';
+
+  hero.insertAdjacentHTML('beforeend', `<div class="bq-brand">
+    <svg width="30" height="30" viewBox="0 0 48 48" aria-hidden="true"><g fill="#f2a7bb">${[0,72,144,216,288].map(a=>`<ellipse cx="24" cy="12" rx="7" ry="10" transform="rotate(${a} 24 24)"/>`).join('')}</g><circle cx="24" cy="24" r="5" fill="#b95f6c"/></svg>BloomQR</div>
+    <img class="bq-center" alt="Your logo" hidden>`);
+
+  // [label, [[key, placeholder, inputType]], build]
+  const web = s => /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : 'https://' + s;
+  const num = s => s.replace(/[^\d+]/g, '');
+  const wifi = s => s.replace(/([\\;,:"])/g, '\\$1');
+  const vc = s => s.replace(/([\\;,])/g, '\\$1');
+  const enc = encodeURIComponent;
+  const TYPES = [
+    ['Link', [['u','https://yoursite.com','url']], v => v.u && web(v.u)],
+    ['Phone', [['p','+977 98XXXXXXXX','tel']], v => v.p && 'tel:' + num(v.p)],
+    ['Email', [['e','name@example.com','email'],['s','Subject'],['b','Message']], v => v.e && `mailto:${v.e}?subject=${enc(v.s)}&body=${enc(v.b)}`],
+    ['Map', [['q','Place, address or lat,lng']], v => v.q && (/^https?:/i.test(v.q) ? v.q : 'https://www.google.com/maps/search/?api=1&query=' + enc(v.q))],
+    ['WhatsApp', [['p','Number with country code','tel'],['m','Message']], v => v.p && `https://wa.me/${v.p.replace(/\D/g,'')}?text=${enc(v.m)}`],
+    ['SMS', [['p','Phone number','tel'],['m','Message']], v => v.p && `SMSTO:${num(v.p)}:${v.m}`],
+    ['Wi-Fi', [['s','Network name'],['p','Password (blank if open)']], v => v.s && `WIFI:T:${v.p?'WPA':'nopass'};S:${wifi(v.s)};P:${wifi(v.p)};;`],
+    ['Contact', [['n','Full name'],['p','Phone','tel'],['e','Email','email'],['o','Company']], v => v.n && ['BEGIN:VCARD','VERSION:3.0',`N:${vc(v.n)};;;;`,`FN:${vc(v.n)}`,`TEL:${num(v.p)}`,`EMAIL:${v.e}`,`ORG:${vc(v.o)}`,'END:VCARD'].join('\n')],
+    ['Text', [['t','Any text']], v => v.t]
+  ];
+
+  // Your app reads urlInput.value, so feed it the built text (line breaks included)
+  let payload = '';
+  Object.defineProperty(urlInput, 'value', { get: () => payload });
+
+  const types = document.createElement('div'), fields = document.createElement('div');
+  types.className = 'bq-types'; fields.className = 'bq-fields';
+  ui.insertBefore(types, form);
+  form.prepend(fields);
+
+  function select(i){
+    const [, defs, build] = TYPES[i];
+    [...types.children].forEach((b,k) => b.setAttribute('aria-pressed', k === i));
+    fields.replaceChildren(...defs.map(([key, ph, type]) => {
+      const el = document.createElement('input');
+      Object.assign(el, { name:key, placeholder:ph, type:type || 'text', maxLength:300 });
+      el.setAttribute('aria-label', ph);
+      return el;
+    }));
+    fields.oninput = () => {
+      const v = Object.fromEntries([...fields.children].map(el => [el.name, el.value.trim()]));
+      payload = build(v) || '';
+      urlInput.dispatchEvent(new Event('input'));
+    };
+    fields.oninput();
+  }
+  TYPES.forEach(([label], i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.onclick = () => select(i);
+    types.append(b);
+  });
+
+  // Optional user logo in the middle of the QR
+  const img = hero.querySelector('.bq-center');
+  const row = document.createElement('div');
+  row.className = 'bq-logo-row';
+  row.innerHTML = '<label>Add your logo<input type="file" accept="image/*" hidden></label><button type="button" hidden>Remove logo</button>';
+  ui.insertBefore(row, form.nextSibling);
+  const file = row.querySelector('input'), remove = row.querySelector('button');
+
+  function place(){
+    const h = hero.clientHeight, w = hero.clientWidth;
+    const uiH = h - (ui.getBoundingClientRect().top - hero.getBoundingClientRect().top) + 10;
+    const pad = Math.min(40, h * .04), k = h / Math.max(200, h - uiH - pad);
+    const t = Math.tan(13 * Math.PI / 180);
+    const r = Math.max(3.85 * k / t, 4.06 / (t * w / h));  // same as frame.topR
+    const size = 7 / (2 * r * t) * h * .19;
+    Object.assign(img.style, { width:size+'px', height:size+'px', top:(h/2 - (uiH-pad)/2)+'px' });
+  }
+  const sync = () => { place(); img.classList.toggle('on', hint.textContent === 'Tap to see the tree'); };
+  new MutationObserver(sync).observe(hint, { childList:true });
+  new ResizeObserver(place).observe(ui);
+  addEventListener('resize', place);
+
+  file.onchange = () => {
+    if (!file.files[0]) return;
+    const fr = new FileReader();
+    fr.onload = () => { img.src = fr.result; img.hidden = false; remove.hidden = false; sync(); };
+    fr.readAsDataURL(file.files[0]);
+  };
+  remove.onclick = () => { img.hidden = true; remove.hidden = true; file.value = ''; };
+
+  select(0);
+})();
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
 </style>
 </head>
 <body>
